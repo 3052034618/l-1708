@@ -161,36 +161,32 @@ export const useApprovalStore = create<ApprovalState>()(
               `审批意见：${opinion || '无'}。已自动提交至二级审批`
             );
             
-            setTimeout(() => {
-              useTaskStore.getState().updateTask(approval.taskId, { status: 'pending_approval_2' });
-            }, 100);
+            useTaskStore.getState().updateTask(approval.taskId, { status: 'pending_approval_2' });
           } else if (approval.level === 2) {
             nextStatus = 'approved';
             pushedToDispatch = true;
             set(state => ({
               approvals: state.approvals.map(a => 
                 a.id === approvalId 
-                  ? { ...a, status: 'approved', opinion, handledAt: new Date().toISOString() }
+                  ? { ...a, status: 'approved' as const, opinion, handledAt: new Date().toISOString() }
                   : a
               ),
             }));
             
             useTaskStore.getState().addOperationLog(
               approval.taskId,
-              '二级审批通过',
-              `审批意见：${opinion || '无'}。已推送至调度系统`
+              '二级审批通过·已推送调度系统',
+              `审批意见：${opinion || '无'}。二级审批通过，结果已推送至调度系统`
             );
             
-            setTimeout(() => {
-              useTaskStore.getState().updateTask(approval.taskId, { status: 'approved' });
-            }, 100);
+            useTaskStore.getState().updateTask(approval.taskId, { status: 'approved' });
           }
         } else {
           nextStatus = 'rejected';
           set(state => ({
             approvals: state.approvals.map(a => 
               a.id === approvalId 
-                ? { ...a, status: 'rejected', opinion, handledAt: new Date().toISOString() }
+                ? { ...a, status: 'rejected' as const, opinion, handledAt: new Date().toISOString() }
                 : a
             ),
           }));
@@ -201,9 +197,7 @@ export const useApprovalStore = create<ApprovalState>()(
             `驳回意见：${opinion || '无'}`
           );
           
-          setTimeout(() => {
-            useTaskStore.getState().updateTask(approval.taskId, { status: 'rejected' });
-          }, 100);
+          useTaskStore.getState().updateTask(approval.taskId, { status: 'rejected' });
         }
 
         return { nextStatus, pushedToDispatch };

@@ -568,9 +568,20 @@ export default function TaskDetail() {
                         </div>
                         <p className="text-white">{warning.message}</p>
                         {warning.handlingNote && (
-                          <div className="mt-3 p-3 bg-slate-900/50 rounded-lg">
-                            <p className="text-sm text-slate-400">处理说明：{warning.handlingNote}</p>
-                            <p className="text-xs text-slate-500 mt-1">处理人：{warning.handlerName} · {warning.handledAt ? formatDate(warning.handledAt) : ''}</p>
+                          <div className="mt-3 p-3 bg-slate-900/50 rounded-lg space-y-2">
+                            <div>
+                              <span className="text-xs text-cyan-400 font-medium">复核意见：</span>
+                              <p className="text-sm text-slate-300 mt-0.5">{warning.handlingNote}</p>
+                            </div>
+                            {warning.adjustmentType && (
+                              <div>
+                                <span className="text-xs text-amber-400 font-medium">
+                                  {warning.adjustmentType === 'runoff' ? '调整径流方案' : '疏浚方案'}：
+                                </span>
+                                <p className="text-sm text-slate-300 mt-0.5">{warning.adjustmentDetail || '-'}</p>
+                              </div>
+                            )}
+                            <p className="text-xs text-slate-500">处理人：{warning.handlerName} · {warning.handledAt ? formatDate(warning.handledAt) : ''}</p>
                           </div>
                         )}
                       </div>

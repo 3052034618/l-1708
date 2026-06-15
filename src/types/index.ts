@@ -105,6 +105,8 @@ export interface Warning {
   handlerName?: string;
   handledAt?: string;
   handlingNote?: string;
+  adjustmentType?: 'runoff' | 'dredging';
+  adjustmentDetail?: string;
 }
 
 export interface CalculationResult {

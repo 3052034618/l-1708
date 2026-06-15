@@ -342,8 +342,10 @@ export const useTaskStore = create<TaskState>()(
             w.id === warningId 
               ? { 
                   ...w, 
-                  status: 'resolved', 
+                  status: 'resolved' as const, 
                   handlingNote: data.note, 
+                  adjustmentType: data.adjustmentType,
+                  adjustmentDetail: data.adjustmentDetail,
                   handledAt: new Date().toISOString(), 
                   handlerName: '张工',
                 }
@@ -356,7 +358,7 @@ export const useTaskStore = create<TaskState>()(
           const adjustmentText = data.adjustmentType === 'runoff' 
             ? `调整径流方案：${data.adjustmentDetail}` 
             : `调整疏浚方案：${data.adjustmentDetail}`;
-          get().addOperationLog(warning.taskId, '处理预警', `复核意见：${data.note}。${adjustmentText}`);
+          get().addOperationLog(warning.taskId, '预警处理·已复核', `复核意见：${data.note}。${adjustmentText}`);
         }
       },
 

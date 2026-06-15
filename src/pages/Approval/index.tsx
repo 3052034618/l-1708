@@ -17,17 +17,14 @@ import {
 import { formatDate } from '@/utils';
 import StatusBadge from '@/components/common/StatusBadge';
 import { useApprovalStore } from '@/store/approvalStore';
-import { useTaskStore } from '@/store/taskStore';
 
 export default function Approval() {
   const [activeTab, setActiveTab] = useState<'pending' | 'approved' | 'rejected'>('pending');
   const { approvals, fetchApprovals, handleApproval } = useApprovalStore();
-  const { updateTask, addOperationLog } = useTaskStore();
   
   const [selectedTask, setSelectedTask] = useState<string | null>(null);
   const [selectedLevel, setSelectedLevel] = useState<1 | 2 | null>(null);
   const [opinion, setOpinion] = useState('');
-  const [action, setAction] = useState<'approve' | 'reject' | null>(null);
   const [processing, setProcessing] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -41,46 +38,36 @@ export default function Approval() {
     setSelectedTask(taskId);
     setSelectedLevel(level);
     setOpinion('');
-    setAction(null);
     setSuccessMessage(null);
   };
 
-  const handleSubmitApproval = async () => {
-    if (!selectedTask || !action) return;
+  const handleSubmitApproval = async (act: 'approve' | 'reject') => {
+    if (!selectedTask) return;
     
     const approval = approvals.find(a => a.taskId === selectedTask && a.status === 'pending');
     if (!approval) return;
 
     setProcessing(true);
     try {
-      const { nextStatus, pushedToDispatch } = await handleApproval(
+      const { pushedToDispatch } = await handleApproval(
         approval.id,
-        action === 'approve',
+        act === 'approve',
         opinion
       );
 
-      if (nextStatus) {
-        updateTask(selectedTask, { status: nextStatus });
-      }
-
-      const actionText = action === 'approve' ? '通过' : '驳回';
-      const levelText = selectedLevel === 1 ? '一级' : '二级';
-      addOperationLog(selectedTask, `${levelText}审批${actionText}`, `审批意见：${opinion || '无'}`);
-
       if (pushedToDispatch) {
-        addOperationLog(selectedTask, '推送调度系统', '二级审批通过，结果已推送至调度系统');
         setSuccessMessage('二级审批通过，结果已推送至调度系统！');
-      } else if (action === 'approve' && selectedLevel === 1) {
-        setSuccessMessage('一级审批通过，已提交至二级审批！');
+      } else if (act === 'approve' && approval.level === 1) {
+        setSuccessMessage('一级审批通过，已自动提交至二级审批！');
+      } else if (act === 'reject') {
+        setSuccessMessage(`${approval.level === 1 ? '一级' : '二级'}审批已驳回`);
       }
 
       setTimeout(() => {
         setSelectedTask(null);
         setSelectedLevel(null);
         setOpinion('');
-        setAction(null);
         setSuccessMessage(null);
-        fetchApprovals();
       }, 2000);
     } finally {
       setProcessing(false);
@@ -321,7 +308,6 @@ export default function Approval() {
                         onClick={() => {
                           setSelectedTask(null);
                           setSelectedLevel(null);
-                          setAction(null);
                         }}
                         className="px-4 py-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/50 transition-colors text-sm"
                       >
@@ -329,10 +315,7 @@ export default function Approval() {
                       </button>
                       <div className="flex gap-2">
                         <button
-                          onClick={() => {
-                            setAction('reject');
-                            handleSubmitApproval();
-                          }}
+                          onClick={() => handleSubmitApproval('reject')}
                           disabled={processing}
                           className="px-5 py-2 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-all text-sm font-medium flex items-center gap-2 disabled:opacity-50"
                         >
@@ -340,10 +323,7 @@ export default function Approval() {
                           驳回
                         </button>
                         <button
-                          onClick={() => {
-                            setAction('approve');
-                            handleSubmitApproval();
-                          }}
+                          onClick={() => handleSubmitApproval('approve')}
                           disabled={processing}
                           className="px-5 py-2 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-600 text-white font-medium shadow-lg shadow-emerald-500/30 hover:shadow-emerald-500/50 transition-all text-sm flex items-center gap-2 disabled:opacity-50"
                         >

@@ -30,14 +30,15 @@ export default function Reports() {
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const { reports, loading, fetchReports, createReport, downloadReport } = useReportStore();
-  const { tasks } = useTaskStore();
+  const { tasks, fetchTasks } = useTaskStore();
 
   const [generating, setGenerating] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchReports();
-  }, [fetchReports]);
+    fetchTasks();
+  }, [fetchReports, fetchTasks]);
 
   const showToast = (type: 'success' | 'error', message: string) => {
     setToast({ type, message });
