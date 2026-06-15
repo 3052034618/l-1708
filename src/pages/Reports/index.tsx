@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import ReactECharts from 'echarts-for-react';
 import { 
@@ -10,77 +10,47 @@ import {
   Eye,
   FileCheck,
   Clock,
-  File
+  File,
+  CheckCircle2,
+  AlertCircle
 } from 'lucide-react';
 import { formatDate } from '@/utils';
-
-interface Report {
-  id: string;
-  taskName: string;
-  estuaryName: string;
-  type: string;
-  status: 'generating' | 'ready' | 'failed';
-  createdAt: string;
-  size: string;
-  tidalType: string;
-  flowRate: number;
-}
+import { useReportStore } from '@/store/reportStore';
+import { useTaskStore } from '@/store/taskStore';
+import type { Task } from '@/types';
 
 export default function Reports() {
   const [activeTab, setActiveTab] = useState<'list' | 'generate'>('list');
+  const [selectedTaskId, setSelectedTaskId] = useState('');
   const [tidalType, setTidalType] = useState('spring');
   const [flowRate, setFlowRate] = useState(30000);
   const [includeSalinity, setIncludeSalinity] = useState(true);
   const [includeSediment, setIncludeSediment] = useState(true);
   const [includeDeposition, setIncludeDeposition] = useState(true);
-  const [generating, setGenerating] = useState(false);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  const reports: Report[] = [
-    {
-      id: 'report-001',
-      taskName: '长江口淤积预测-2024春季',
-      estuaryName: '长江口',
-      type: '综合报告',
-      status: 'ready',
-      createdAt: '2024-01-15 16:30:00',
-      size: '15.2 MB',
-      tidalType: '大潮',
-      flowRate: 30000,
-    },
-    {
-      id: 'report-002',
-      taskName: '黄河口淤积预测-方案B',
-      estuaryName: '黄河口',
-      type: '专项报告',
-      status: 'ready',
-      createdAt: '2024-01-14 10:15:00',
-      size: '8.7 MB',
-      tidalType: '小潮',
-      flowRate: 25000,
-    },
-    {
-      id: 'report-003',
-      taskName: '钱塘江口淤积预测',
-      estuaryName: '钱塘江口',
-      type: '综合报告',
-      status: 'generating',
-      createdAt: '2024-01-13 14:45:00',
-      size: '生成中',
-      tidalType: '平均潮',
-      flowRate: 28000,
-    },
-    {
-      id: 'report-004',
-      taskName: '珠江口航道淤积分析',
-      estuaryName: '珠江口',
-      type: '专题报告',
-      status: 'failed',
-      createdAt: '2024-01-12 09:00:00',
-      size: '失败',
-      tidalType: '大潮',
-      flowRate: 35000,
-    },
-  ];
+  const { reports, loading, fetchReports, createReport, downloadReport } = useReportStore();
+  const { tasks } = useTaskStore();
+
+  const [generating, setGenerating] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchReports();
+  }, [fetchReports]);
+
+  const showToast = (type: 'success' | 'error', message: string) => {
+    setToast({ type, message });
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  const completedTasks = tasks.filter((t: Task) => t.status === 'completed');
+
+  const selectedTask = tasks.find((t: Task) => t.id === selectedTaskId);
+
+  const getTidalLabel = (type: string) => {
+    return { spring: '大潮', neap: '小潮', mean: '平均潮' }[type] || type;
+  };
 
   const thicknessCurveOption = {
     backgroundColor: 'transparent',
@@ -104,7 +74,7 @@ export default function Reports() {
     },
     xAxis: {
       type: 'category',
-      data: ['0', '2', '4', '6', '8', '10', '12', '14', '16', '18', '20'],
+      data: ['0', '5', '10', '15', '20', '25', '30', '35', '40', '45', '50'],
       axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.2)' } },
       axisLabel: { color: '#64748B', fontSize: 10 }
     },
@@ -121,39 +91,121 @@ export default function Reports() {
         name: '大潮',
         type: 'line',
         smooth: true,
-        data: [0, 0.3, 0.8, 1.5, 2.0, 2.3, 2.1, 1.8, 1.2, 0.6, 0.2],
+        data: [0, 0.12, 0.25, 0.42, 0.65, 0.88, 1.12, 1.35, 1.55, 1.72, 1.85],
         lineStyle: { color: '#F97316', width: 2 },
-        itemStyle: { color: '#F97316' }
+        itemStyle: { color: '#F97316' },
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [
+              { offset: 0, color: 'rgba(249, 115, 22, 0.3)' },
+              { offset: 1, color: 'rgba(249, 115, 22, 0.02)' }
+            ]
+          }
+        }
       },
       {
         name: '小潮',
         type: 'line',
         smooth: true,
-        data: [0, 0.2, 0.5, 0.9, 1.2, 1.4, 1.3, 1.1, 0.7, 0.4, 0.1],
+        data: [0, 0.08, 0.15, 0.28, 0.42, 0.55, 0.68, 0.78, 0.85, 0.90, 0.92],
         lineStyle: { color: '#06B6D4', width: 2 },
-        itemStyle: { color: '#06B6D4' }
+        itemStyle: { color: '#06B6D4' },
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [
+              { offset: 0, color: 'rgba(6, 182, 212, 0.3)' },
+              { offset: 1, color: 'rgba(6, 182, 212, 0.02)' }
+            ]
+          }
+        }
       },
       {
         name: '平均潮',
         type: 'line',
         smooth: true,
-        data: [0, 0.25, 0.65, 1.2, 1.6, 1.85, 1.7, 1.45, 0.95, 0.5, 0.15],
+        data: [0, 0.10, 0.20, 0.35, 0.54, 0.72, 0.90, 1.07, 1.20, 1.31, 1.39],
         lineStyle: { color: '#10B981', width: 2 },
-        itemStyle: { color: '#10B981' }
+        itemStyle: { color: '#10B981' },
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [
+              { offset: 0, color: 'rgba(16, 185, 129, 0.3)' },
+              { offset: 1, color: 'rgba(16, 185, 129, 0.02)' }
+            ]
+          }
+        }
       }
     ]
   };
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
+    if (!selectedTaskId) {
+      showToast('error', '请先选择计算任务');
+      return;
+    }
+
     setGenerating(true);
-    setTimeout(() => {
-      setGenerating(false);
+    try {
+      const task = tasks.find((t: Task) => t.id === selectedTaskId);
+      await createReport({
+        taskId: selectedTaskId,
+        taskName: task?.name || '',
+        estuaryName: task?.estuaryName || '',
+        tidalType,
+        flowRate,
+        includeSalinity,
+        includeSediment,
+        includeDeposition,
+      });
+      showToast('success', '报告生成成功，已添加到列表');
       setActiveTab('list');
-    }, 2000);
+    } catch (error) {
+      showToast('error', '报告生成失败，请重试');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleDownload = async (reportId: string) => {
+    setDownloadingId(reportId);
+    try {
+      await downloadReport(reportId);
+      showToast('success', '报告下载已开始');
+    } catch (error) {
+      showToast('error', '下载失败，请重试');
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 relative">
+      {toast && (
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -20 }}
+          className={`fixed top-20 right-6 z-50 flex items-center gap-3 px-5 py-3 rounded-xl shadow-xl ${
+            toast.type === 'success' 
+              ? 'bg-gradient-to-r from-emerald-600 to-green-600' 
+              : 'bg-gradient-to-r from-red-600 to-rose-600'
+          } text-white`}
+        >
+          {toast.type === 'success' ? (
+            <CheckCircle2 className="w-5 h-5" />
+          ) : (
+            <AlertCircle className="w-5 h-5" />
+          )}
+          <span className="font-medium">{toast.message}</span>
+        </motion.div>
+      )}
+
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-bold text-white">报告中心</h2>
@@ -197,62 +249,98 @@ export default function Reports() {
               </div>
             </div>
 
-            <div className="grid gap-4">
-              {reports.map((report, index) => (
-                <motion.div
-                  key={report.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.05 }}
-                  className="flex items-center justify-between p-4 bg-slate-900/30 rounded-xl border border-slate-700/30 hover:border-slate-600/50 transition-all"
-                >
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-xl bg-blue-500/20 flex items-center justify-center">
-                      <FileBarChart className="w-6 h-6 text-blue-400" />
-                    </div>
-                    <div>
-                      <h4 className="text-white font-medium">{report.taskName}</h4>
-                      <div className="flex items-center gap-3 mt-1">
-                        <span className="text-slate-400 text-xs">{report.estuaryName}</span>
-                        <span className="text-slate-500 text-xs">·</span>
-                        <span className="text-slate-400 text-xs">{report.type}</span>
-                        <span className="text-slate-500 text-xs">·</span>
-                        <span className="text-slate-400 text-xs">{report.tidalType}</span>
+            {loading ? (
+              <div className="flex items-center justify-center py-12">
+                <div className="w-8 h-8 border-2 border-cyan-500/30 border-t-cyan-500 rounded-full animate-spin" />
+                <span className="ml-3 text-slate-400">加载中...</span>
+              </div>
+            ) : reports.length === 0 ? (
+              <div className="text-center py-12">
+                <FileText className="w-16 h-16 text-slate-600 mx-auto mb-4" />
+                <p className="text-slate-400">暂无报告，点击"生成报告"创建</p>
+              </div>
+            ) : (
+              <div className="grid gap-4">
+                {reports.map((report, index) => (
+                  <motion.div
+                    key={report.id}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: index * 0.05 }}
+                    className="flex items-center justify-between p-4 bg-slate-900/30 rounded-xl border border-slate-700/30 hover:border-slate-600/50 transition-all"
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className="w-12 h-12 rounded-xl bg-blue-500/20 flex items-center justify-center">
+                        <FileBarChart className="w-6 h-6 text-blue-400" />
+                      </div>
+                      <div>
+                        <h4 className="text-white font-medium">{report.taskName}</h4>
+                        <div className="flex items-center gap-3 mt-1 flex-wrap">
+                          <span className="text-slate-400 text-xs">{report.estuaryName}</span>
+                          <span className="text-slate-500 text-xs">·</span>
+                          <span className="text-slate-400 text-xs">{report.type}</span>
+                          <span className="text-slate-500 text-xs">·</span>
+                          <span className="text-cyan-400 text-xs px-2 py-0.5 bg-cyan-500/10 rounded">
+                            {getTidalLabel(report.exportConfig.tidalType)}
+                          </span>
+                          <span className="text-emerald-400 text-xs px-2 py-0.5 bg-emerald-500/10 rounded">
+                            {report.exportConfig.flowRate.toLocaleString()} m³/s
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 mt-1">
+                          {report.exportConfig.includeSalinity && (
+                            <span className="text-[10px] text-slate-500 bg-slate-800/50 px-1.5 py-0.5 rounded">盐度</span>
+                          )}
+                          {report.exportConfig.includeSediment && (
+                            <span className="text-[10px] text-slate-500 bg-slate-800/50 px-1.5 py-0.5 rounded">冲淤</span>
+                          )}
+                          {report.exportConfig.includeDeposition && (
+                            <span className="text-[10px] text-slate-500 bg-slate-800/50 px-1.5 py-0.5 rounded">淤积</span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-4">
-                    <div className="text-right">
-                      <p className="text-slate-400 text-sm">{report.size}</p>
-                      <p className="text-slate-500 text-xs">{formatDate(report.createdAt, 'MM-DD HH:mm')}</p>
+                    <div className="flex items-center gap-4">
+                      <div className="text-right">
+                        <p className="text-slate-400 text-sm">{report.size || '-'}</p>
+                        <p className="text-slate-500 text-xs">{formatDate(report.createdAt, 'MM-DD HH:mm')}</p>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        {report.status === 'ready' && (
+                          <>
+                            <button className="p-2 rounded-lg text-slate-400 hover:text-cyan-400 hover:bg-cyan-500/10 transition-colors">
+                              <Eye className="w-5 h-5" />
+                            </button>
+                            <button
+                              onClick={() => handleDownload(report.id)}
+                              disabled={downloadingId === report.id}
+                              className="p-2 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors disabled:opacity-50"
+                            >
+                              {downloadingId === report.id ? (
+                                <div className="w-5 h-5 border-2 border-emerald-400/30 border-t-emerald-400 rounded-full animate-spin" />
+                              ) : (
+                                <Download className="w-5 h-5" />
+                              )}
+                            </button>
+                          </>
+                        )}
+                        {report.status === 'generating' && (
+                          <span className="flex items-center gap-2 text-amber-400 text-sm">
+                            <div className="w-4 h-4 border-2 border-amber-400/30 border-t-amber-400 rounded-full animate-spin" />
+                            生成中
+                          </span>
+                        )}
+                        {report.status === 'failed' && (
+                          <span className="text-red-400 text-sm">生成失败</span>
+                        )}
+                      </div>
                     </div>
-                    
-                    <div className="flex items-center gap-2">
-                      {report.status === 'ready' && (
-                        <>
-                          <button className="p-2 rounded-lg text-slate-400 hover:text-cyan-400 hover:bg-cyan-500/10 transition-colors">
-                            <Eye className="w-5 h-5" />
-                          </button>
-                          <button className="p-2 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors">
-                            <Download className="w-5 h-5" />
-                          </button>
-                        </>
-                      )}
-                      {report.status === 'generating' && (
-                        <span className="flex items-center gap-2 text-amber-400 text-sm">
-                          <div className="w-4 h-4 border-2 border-amber-400/30 border-t-amber-400 rounded-full animate-spin" />
-                          生成中
-                        </span>
-                      )}
-                      {report.status === 'failed' && (
-                        <span className="text-red-400 text-sm">生成失败</span>
-                      )}
-                    </div>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
+                  </motion.div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="bg-gradient-to-br from-slate-800/80 to-slate-900/80 border border-slate-700/50 rounded-2xl p-5 backdrop-blur-sm">
@@ -282,11 +370,17 @@ export default function Reports() {
                   <label className="block text-sm font-medium text-slate-300 mb-3">
                   选择任务
                 </label>
-                <select className="w-full h-11 px-4 rounded-lg bg-slate-900/50 border border-slate-700/50 text-white focus:outline-none focus:border-cyan-500/50 appearance-none">
+                <select 
+                  value={selectedTaskId}
+                  onChange={(e) => setSelectedTaskId(e.target.value)}
+                  className="w-full h-11 px-4 rounded-lg bg-slate-900/50 border border-slate-700/50 text-white focus:outline-none focus:border-cyan-500/50 appearance-none"
+                >
                   <option value="">请选择计算任务</option>
-                  <option value="task-001">长江口淤积预测-2024春季</option>
-                  <option value="task-002">黄河口淤积预测-方案B</option>
-                  <option value="task-003">钱塘江口淤积预测</option>
+                  {completedTasks.map((task: Task) => (
+                    <option key={task.id} value={task.id}>
+                      {task.name} ({task.estuaryName})
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -306,7 +400,7 @@ export default function Reports() {
                             : 'bg-slate-700/50 text-slate-400 hover:text-white'
                         }`}
                       >
-                        {type === 'spring' ? '大潮' : type === 'neap' ? '小潮' : '平均潮'}
+                        {getTidalLabel(type)}
                       </button>
                     ))}
                   </div>
@@ -374,7 +468,7 @@ export default function Reports() {
             <div className="mt-6 pt-5 border-t border-slate-700/50">
               <button
                 onClick={handleGenerate}
-                disabled={generating}
+                disabled={generating || !selectedTaskId}
                 className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-medium shadow-lg shadow-cyan-500/30 hover:shadow-cyan-500/50 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {generating ? (
@@ -396,12 +490,46 @@ export default function Reports() {
         <div className="space-y-5">
           <div className="bg-gradient-to-br from-slate-800/80 to-slate-900/80 border border-slate-700/50 rounded-2xl p-5 backdrop-blur-sm">
             <h3 className="text-lg font-semibold text-white mb-4">报告预览</h3>
-            <div className="aspect-[3/4] bg-slate-900/50 rounded-xl border border-slate-700/50 flex items-center justify-center">
-              <div className="text-center p-6">
-                <FileText className="w-16 h-16 text-slate-600 mx-auto mb-3" />
-                <p className="text-slate-400 text-sm">选择任务后可预览报告</p>
+            {selectedTask ? (
+              <div className="space-y-4">
+                <div className="aspect-[3/4] bg-slate-900/50 rounded-xl border border-slate-700/50 p-4 overflow-hidden">
+                  <div className="space-y-3">
+                    <h4 className="text-white font-bold text-center text-sm">{selectedTask.name}</h4>
+                    <p className="text-slate-500 text-xs text-center">报告预览</p>
+                    
+                    <div className="border-t border-slate-700/50 pt-3">
+                      <p className="text-slate-400 text-xs mb-1">配置参数：</p>
+                      <div className="space-y-1">
+                        <p className="text-slate-500 text-xs">· 潮型：{getTidalLabel(tidalType)}</p>
+                        <p className="text-slate-500 text-xs">· 流量：{flowRate.toLocaleString()} m³/s</p>
+                      </div>
+                    </div>
+
+                    <div className="border-t border-slate-700/50 pt-3">
+                      <p className="text-slate-400 text-xs mb-1">包含内容：</p>
+                      <div className="flex flex-wrap gap-1">
+                        {includeSalinity && <span className="text-[10px] px-1.5 py-0.5 bg-cyan-500/20 text-cyan-400 rounded">盐度分布</span>}
+                        {includeSediment && <span className="text-[10px] px-1.5 py-0.5 bg-orange-500/20 text-orange-400 rounded">冲淤图</span>}
+                        {includeDeposition && <span className="text-[10px] px-1.5 py-0.5 bg-emerald-500/20 text-emerald-400 rounded">淤积曲线</span>}
+                      </div>
+                    </div>
+
+                    <div className="border-t border-slate-700/50 pt-3">
+                      <p className="text-slate-500 text-xs text-center">
+                        [预览占位图 - 生成后可查看完整内容]
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="aspect-[3/4] bg-slate-900/50 rounded-xl border border-slate-700/50 flex items-center justify-center">
+                <div className="text-center p-6">
+                  <FileText className="w-16 h-16 text-slate-600 mx-auto mb-3" />
+                  <p className="text-slate-400 text-sm">选择任务后可预览报告</p>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="bg-gradient-to-br from-slate-800/80 to-slate-900/80 border border-slate-700/50 rounded-2xl p-5 backdrop-blur-sm">
@@ -415,10 +543,16 @@ export default function Reports() {
                   <FileBarChart className="w-5 h-5 text-slate-500" />
                   <div className="flex-1 min-w-0">
                     <p className="text-slate-300 text-sm truncate">{report.taskName}</p>
-                    <p className="text-slate-500 text-xs">{formatDate(report.createdAt, 'MM-DD HH:mm')}</p>
+                    <div className="flex items-center gap-1">
+                      <span className="text-slate-500 text-xs">{formatDate(report.createdAt, 'MM-DD HH:mm')}</span>
+                      <span className="text-cyan-400 text-xs">· {getTidalLabel(report.exportConfig.tidalType)}</span>
+                    </div>
                   </div>
                 </div>
               ))}
+              {reports.length === 0 && (
+                <p className="text-slate-500 text-sm text-center py-4">暂无报告</p>
+              )}
             </div>
           </div>
         </div>

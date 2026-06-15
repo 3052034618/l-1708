@@ -14,29 +14,45 @@ import {
   ChevronRight,
   Eye,
   Download,
-  Send
+  Send,
+  MessageSquare,
+  Droplets,
+  Layers,
+  Activity,
+  Check,
+  X
 } from 'lucide-react';
 import { useTaskStore } from '@/store/taskStore';
 import StatusBadge from '@/components/common/StatusBadge';
 import ProgressBar from '@/components/common/ProgressBar';
-import { TASK_STATUS_ORDER, TASK_STATUS_MAP, WARNING_LEVEL_MAP } from '@/constants';
+import { TASK_STATUS_ORDER, TASK_STATUS_MAP, WARNING_LEVEL_MAP, TIDAL_TYPES, GRID_SIZE_OPTIONS } from '@/constants';
 import { formatDate, formatNumber } from '@/utils';
+import type { OperationLog } from '@/types';
 
 export default function TaskDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { currentTask, warnings, fetchTaskById, fetchWarnings, startTaskSimulation, updateTask } = useTaskStore();
+  const { currentTask, warnings, fetchTaskById, fetchWarnings, startTaskSimulation, updateTask, handleWarning, fetchOperationLogs } = useTaskStore();
   const [activeTab, setActiveTab] = useState('overview');
   const [loading, setLoading] = useState(true);
+  const [operationLogs, setOperationLogs] = useState<OperationLog[]>([]);
+  const [selectedWarning, setSelectedWarning] = useState<string | null>(null);
+  const [handlingNote, setHandlingNote] = useState('');
+  const [adjustmentType, setAdjustmentType] = useState<'runoff' | 'dredging'>('runoff');
+  const [adjustmentDetail, setAdjustmentDetail] = useState('');
+  const [handlingLoading, setHandlingLoading] = useState(false);
 
   useEffect(() => {
     if (id) {
       setLoading(true);
       fetchTaskById(id);
       fetchWarnings(id);
-      setTimeout(() => setLoading(false), 500);
+      fetchOperationLogs(id).then(logs => {
+        setOperationLogs(logs);
+        setLoading(false);
+      });
     }
-  }, [id, fetchTaskById, fetchWarnings]);
+  }, [id, fetchTaskById, fetchWarnings, fetchOperationLogs]);
 
   const handleStartSimulation = () => {
     if (id) {
@@ -48,6 +64,28 @@ export default function TaskDetail() {
   const handleSubmitApproval = () => {
     if (id) {
       updateTask(id, { status: 'pending_approval_1' });
+    }
+  };
+
+  const handleProcessWarning = async () => {
+    if (!selectedWarning || !handlingNote.trim()) return;
+    
+    setHandlingLoading(true);
+    try {
+      await handleWarning(selectedWarning, {
+        note: handlingNote,
+        adjustmentType,
+        adjustmentDetail,
+      });
+      if (id) {
+        fetchWarnings(id);
+        fetchOperationLogs(id).then(setOperationLogs);
+      }
+      setSelectedWarning(null);
+      setHandlingNote('');
+      setAdjustmentDetail('');
+    } finally {
+      setHandlingLoading(false);
     }
   };
 
@@ -373,15 +411,18 @@ export default function TaskDetail() {
           className="grid grid-cols-1 md:grid-cols-2 gap-5"
         >
           <div className="bg-gradient-to-br from-slate-800/80 to-slate-900/80 border border-slate-700/50 rounded-2xl p-6 backdrop-blur-sm">
-            <h3 className="text-lg font-semibold text-white mb-4">边界条件</h3>
+            <div className="flex items-center gap-2 mb-4">
+              <Droplets className="w-5 h-5 text-cyan-400" />
+              <h3 className="text-lg font-semibold text-white">边界条件</h3>
+            </div>
             <div className="space-y-3">
               {[
-                { label: '上游流量', value: '30,000 m³/s' },
-                { label: '潮差', value: '2.5 m' },
-                { label: '潮型', value: '大潮' },
-                { label: '海平面', value: '0 m' },
-                { label: '风速', value: '5 m/s' },
-                { label: '风向', value: '135°' },
+                { label: '上游流量', value: `${currentTask?.params?.boundaryConditions.upstreamFlow.toLocaleString()} m³/s` },
+                { label: '潮差', value: `${currentTask?.params?.boundaryConditions.tidalRange} m` },
+                { label: '潮型', value: TIDAL_TYPES.find(t => t.value === currentTask?.params?.boundaryConditions.tidalType)?.label },
+                { label: '海平面', value: `${currentTask?.params?.boundaryConditions.seaLevel} m` },
+                { label: '风速', value: `${currentTask?.params?.boundaryConditions.windSpeed} m/s` },
+                { label: '风向', value: `${currentTask?.params?.boundaryConditions.windDirection}°` },
               ].map(item => (
                 <div key={item.label} className="flex justify-between py-2 border-b border-slate-700/30 last:border-0">
                   <span className="text-slate-400 text-sm">{item.label}</span>
@@ -392,14 +433,17 @@ export default function TaskDetail() {
           </div>
 
           <div className="bg-gradient-to-br from-slate-800/80 to-slate-900/80 border border-slate-700/50 rounded-2xl p-6 backdrop-blur-sm">
-            <h3 className="text-lg font-semibold text-white mb-4">泥沙参数</h3>
+            <div className="flex items-center gap-2 mb-4">
+              <Layers className="w-5 h-5 text-amber-400" />
+              <h3 className="text-lg font-semibold text-white">泥沙参数</h3>
+            </div>
             <div className="space-y-3">
               {[
-                { label: '含沙量', value: '0.3 kg/m³' },
-                { label: '中值粒径', value: '0.05 mm' },
-                { label: '沉降速度', value: '0.001 m/s' },
-                { label: '侵蚀系数', value: '0.0005' },
-                { label: '沉积系数', value: '0.001' },
+                { label: '含沙量', value: `${currentTask?.params?.sedimentParams.sedimentConcentration} kg/m³` },
+                { label: '中值粒径', value: `${currentTask?.params?.sedimentParams.medianGrainSize} mm` },
+                { label: '沉降速度', value: `${currentTask?.params?.sedimentParams.settlingVelocity} m/s` },
+                { label: '侵蚀系数', value: `${currentTask?.params?.sedimentParams.erosionCoefficient}` },
+                { label: '沉积系数', value: `${currentTask?.params?.sedimentParams.depositionCoefficient}` },
               ].map(item => (
                 <div key={item.label} className="flex justify-between py-2 border-b border-slate-700/30 last:border-0">
                   <span className="text-slate-400 text-sm">{item.label}</span>
@@ -410,13 +454,15 @@ export default function TaskDetail() {
           </div>
 
           <div className="bg-gradient-to-br from-slate-800/80 to-slate-900/80 border border-slate-700/50 rounded-2xl p-6 backdrop-blur-sm">
-            <h3 className="text-lg font-semibold text-white mb-4">网格配置</h3>
+            <div className="flex items-center gap-2 mb-4">
+              <Activity className="w-5 h-5 text-emerald-400" />
+              <h3 className="text-lg font-semibold text-white">网格配置</h3>
+            </div>
             <div className="space-y-3">
               {[
-                { label: '网格尺寸', value: '中等' },
-                { label: '分辨率', value: '50 m' },
-                { label: '边界层数', value: '3 层' },
-                { label: '网格总数', value: '25,600' },
+                { label: '网格尺寸', value: GRID_SIZE_OPTIONS.find(g => g.value === currentTask?.params?.gridConfig.gridSize)?.label },
+                { label: '分辨率', value: `${currentTask?.params?.gridConfig.resolution} m` },
+                { label: '边界层数', value: `${currentTask?.params?.gridConfig.boundaryLayers} 层` },
               ].map(item => (
                 <div key={item.label} className="flex justify-between py-2 border-b border-slate-700/30 last:border-0">
                   <span className="text-slate-400 text-sm">{item.label}</span>
@@ -427,13 +473,15 @@ export default function TaskDetail() {
           </div>
 
           <div className="bg-gradient-to-br from-slate-800/80 to-slate-900/80 border border-slate-700/50 rounded-2xl p-6 backdrop-blur-sm">
-            <h3 className="text-lg font-semibold text-white mb-4">水动力配置</h3>
+            <div className="flex items-center gap-2 mb-4">
+              <Activity className="w-5 h-5 text-purple-400" />
+              <h3 className="text-lg font-semibold text-white">水动力配置</h3>
+            </div>
             <div className="space-y-3">
               {[
-                { label: '计算时长', value: '72 小时' },
-                { label: '时间步长', value: '600 秒' },
-                { label: '湍流模型', value: 'k-ε' },
-                { label: '总时间步数', value: '432' },
+                { label: '计算时长', value: `${currentTask?.params?.hydroConfig.calculationDuration} 小时` },
+                { label: '时间步长', value: `${currentTask?.params?.hydroConfig.timeStep} 秒` },
+                { label: '湍流模型', value: currentTask?.params?.hydroConfig.turbulenceModel },
               ].map(item => (
                 <div key={item.label} className="flex justify-between py-2 border-b border-slate-700/30 last:border-0">
                   <span className="text-slate-400 text-sm">{item.label}</span>
@@ -493,64 +541,182 @@ export default function TaskDetail() {
       )}
 
       {activeTab === 'warnings' && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-br from-slate-800/80 to-slate-900/80 border border-slate-700/50 rounded-2xl overflow-hidden backdrop-blur-sm"
-        >
-          <div className="divide-y divide-slate-700/50">
-            {warnings.map(warning => {
-              const levelInfo = WARNING_LEVEL_MAP[warning.level];
-              return (
-                <div key={warning.id} className="p-5 hover:bg-slate-700/20 transition-colors">
-                  <div className="flex items-start gap-4">
-                    <div 
-                      className="w-3 h-3 rounded-full mt-1.5 flex-shrink-0"
-                      style={{ 
-                        backgroundColor: levelInfo.color,
-                        boxShadow: `0 0 10px ${levelInfo.color}50`
-                      }}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-2">
-                        <span 
-                          className="px-2 py-0.5 rounded text-xs font-medium"
-                          style={{ color: levelInfo.color, backgroundColor: levelInfo.bgColor }}
-                        >
-                          {levelInfo.label}
-                        </span>
-                        <span className="text-slate-500 text-xs">{formatDate(warning.createdAt)}</span>
-                      </div>
-                      <p className="text-white">{warning.message}</p>
-                      {warning.handlingNote && (
-                        <div className="mt-3 p-3 bg-slate-900/50 rounded-lg">
-                          <p className="text-sm text-slate-400">处理说明：{warning.handlingNote}</p>
-                          <p className="text-xs text-slate-500 mt-1">处理人：{warning.handlerName} · {warning.handledAt ? formatDate(warning.handledAt) : ''}</p>
+        <div className="space-y-5">
+          <div className="bg-gradient-to-br from-slate-800/80 to-slate-900/80 border border-slate-700/50 rounded-2xl overflow-hidden backdrop-blur-sm">
+            <div className="divide-y divide-slate-700/50">
+              {warnings.map(warning => {
+                const levelInfo = WARNING_LEVEL_MAP[warning.level];
+                return (
+                  <div key={warning.id} className="p-5 hover:bg-slate-700/20 transition-colors">
+                    <div className="flex items-start gap-4">
+                      <div 
+                        className="w-3 h-3 rounded-full mt-1.5 flex-shrink-0"
+                        style={{ 
+                          backgroundColor: levelInfo.color,
+                          boxShadow: `0 0 10px ${levelInfo.color}50`
+                        }}
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-2">
+                          <span 
+                            className="px-2 py-0.5 rounded text-xs font-medium"
+                            style={{ color: levelInfo.color, backgroundColor: levelInfo.bgColor }}
+                          >
+                            {levelInfo.label}
+                          </span>
+                          <span className="text-slate-500 text-xs">{formatDate(warning.createdAt)}</span>
                         </div>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className={`px-2 py-1 rounded text-xs ${
-                        warning.status === 'unhandled' ? 'bg-amber-500/20 text-amber-400' :
-                        warning.status === 'handling' ? 'bg-blue-500/20 text-blue-400' :
-                        'bg-emerald-500/20 text-emerald-400'
-                      }`}>
-                        {warning.status === 'unhandled' ? '待处理' :
-                         warning.status === 'handling' ? '处理中' : '已解决'}
-                      </span>
+                        <p className="text-white">{warning.message}</p>
+                        {warning.handlingNote && (
+                          <div className="mt-3 p-3 bg-slate-900/50 rounded-lg">
+                            <p className="text-sm text-slate-400">处理说明：{warning.handlingNote}</p>
+                            <p className="text-xs text-slate-500 mt-1">处理人：{warning.handlerName} · {warning.handledAt ? formatDate(warning.handledAt) : ''}</p>
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`px-2 py-1 rounded text-xs ${
+                          warning.status === 'unhandled' ? 'bg-amber-500/20 text-amber-400' :
+                          warning.status === 'handling' ? 'bg-blue-500/20 text-blue-400' :
+                          'bg-emerald-500/20 text-emerald-400'
+                        }`}>
+                          {warning.status === 'unhandled' ? '待处理' :
+                           warning.status === 'handling' ? '处理中' : '已解决'}
+                        </span>
+                        {warning.status !== 'resolved' && (
+                          <button
+                            onClick={() => {
+                              setSelectedWarning(warning.id);
+                              setHandlingNote('');
+                              setAdjustmentDetail('');
+                            }}
+                            className="p-2 rounded-lg bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 transition-colors"
+                          >
+                            <MessageSquare className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
+                );
+              })}
+              {warnings.length === 0 && (
+                <div className="p-12 text-center">
+                  <AlertTriangle className="w-12 h-12 text-slate-600 mx-auto mb-3" />
+                  <p className="text-slate-400">暂无预警信息</p>
                 </div>
-              );
-            })}
-            {warnings.length === 0 && (
-              <div className="p-12 text-center">
-                <AlertTriangle className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-                <p className="text-slate-400">暂无预警信息</p>
-              </div>
-            )}
+              )}
+            </div>
           </div>
-        </motion.div>
+
+          {selectedWarning && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="bg-gradient-to-br from-slate-800/95 to-slate-900/95 border border-cyan-500/30 rounded-2xl p-6 backdrop-blur-sm"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-semibold text-white flex items-center gap-2">
+                  <MessageSquare className="w-5 h-5 text-cyan-400" />
+                  预警复核处理
+                </h3>
+                <button
+                  onClick={() => setSelectedWarning(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/50 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-medium text-slate-300 mb-2">
+                    复核意见 <span className="text-red-400">*</span>
+                  </label>
+                  <textarea
+                    value={handlingNote}
+                    onChange={(e) => setHandlingNote(e.target.value)}
+                    placeholder="请输入复核意见，说明预警原因和处理思路..."
+                    rows={3}
+                    className="w-full px-4 py-3 rounded-lg bg-slate-900/50 border border-slate-700/50 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/50 focus:ring-2 focus:ring-cyan-500/20 transition-all resize-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-300 mb-2">
+                    调整方案
+                  </label>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setAdjustmentType('runoff')}
+                      className={`flex-1 py-3 px-4 rounded-lg text-sm font-medium transition-all flex items-center justify-center gap-2 ${
+                        adjustmentType === 'runoff'
+                          ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/30'
+                          : 'bg-slate-700/50 text-slate-400 hover:text-white border border-transparent'
+                      }`}
+                    >
+                      <Droplets className="w-4 h-4" />
+                      调整径流
+                    </button>
+                    <button
+                      onClick={() => setAdjustmentType('dredging')}
+                      className={`flex-1 py-3 px-4 rounded-lg text-sm font-medium transition-all flex items-center justify-center gap-2 ${
+                        adjustmentType === 'dredging'
+                          ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                          : 'bg-slate-700/50 text-slate-400 hover:text-white border border-transparent'
+                      }`}
+                    >
+                      <Layers className="w-4 h-4" />
+                      疏浚方案
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-300 mb-2">
+                    {adjustmentType === 'runoff' ? '径流调整详情' : '疏浚方案详情'} <span className="text-red-400">*</span>
+                  </label>
+                  <textarea
+                    value={adjustmentDetail}
+                    onChange={(e) => setAdjustmentDetail(e.target.value)}
+                    placeholder={adjustmentType === 'runoff' 
+                      ? '请输入径流调整方案详情，如：将上游流量从30000m³/s调整至35000m³/s，持续72小时...'
+                      : '请输入疏浚方案详情，如：在航道15-20km段进行疏浚，疏浚深度0.5m，预计疏浚量5万m³...'
+                    }
+                    rows={3}
+                    className="w-full px-4 py-3 rounded-lg bg-slate-900/50 border border-slate-700/50 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/50 focus:ring-2 focus:ring-cyan-500/20 transition-all resize-none"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-3 pt-2">
+                  <button
+                    onClick={() => setSelectedWarning(null)}
+                    className="px-5 py-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/50 transition-colors text-sm font-medium"
+                  >
+                    取消
+                  </button>
+                  <button
+                    onClick={handleProcessWarning}
+                    disabled={handlingLoading || !handlingNote.trim()}
+                    className="px-6 py-2.5 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-medium shadow-lg shadow-cyan-500/30 hover:shadow-cyan-500/50 transition-all text-sm flex items-center gap-2 disabled:opacity-50"
+                  >
+                    {handlingLoading ? (
+                      <>
+                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        提交中...
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-4 h-4" />
+                        确认处理
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </div>
       )}
 
       {activeTab === 'logs' && (
@@ -561,30 +727,44 @@ export default function TaskDetail() {
         >
           <h3 className="text-lg font-semibold text-white mb-4">操作日志</h3>
           <div className="space-y-4">
-            {[
-              { action: '创建任务', user: '张工', time: '2024-01-15 10:30:00', detail: '提交新的淤积预测计算任务' },
-              { action: '参数校验通过', user: '系统', time: '2024-01-15 10:30:15', detail: '边界条件与泥沙参数校验通过' },
-              { action: '开始网格生成', user: '系统', time: '2024-01-15 10:31:00', detail: '启动计算网格生成模块' },
-              { action: '网格生成完成', user: '系统', time: '2024-01-15 10:45:23', detail: '生成 25,600 个计算网格' },
-              { action: '开始水动力计算', user: '系统', time: '2024-01-15 10:46:00', detail: '启动水动力计算模块' },
-              { action: '触发预警', user: '系统', time: '2024-01-15 14:23:45', detail: '盐水楔上溯距离超出预警阈值' },
-              { action: '处理预警', user: '张工', time: '2024-01-15 14:30:00', detail: '确认预警，调整径流方案' },
-            ].map((log, index) => (
-              <div key={index} className="flex gap-4">
-                <div className="flex flex-col items-center">
-                  <div className="w-3 h-3 rounded-full bg-cyan-500 ring-4 ring-cyan-500/20" />
-                  {index < 6 && <div className="w-0.5 flex-1 bg-slate-700/50" />}
-                </div>
-                <div className="pb-6 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-white font-medium">{log.action}</span>
-                    <span className="text-slate-500 text-sm">· {log.user}</span>
-                  </div>
-                  <p className="text-slate-400 text-sm mt-1">{log.detail}</p>
-                  <p className="text-slate-500 text-xs mt-1">{log.time}</p>
-                </div>
+            {operationLogs.length === 0 ? (
+              <div className="text-center py-8">
+                <Clock className="w-12 h-12 text-slate-600 mx-auto mb-3" />
+                <p className="text-slate-400">暂无操作日志</p>
               </div>
-            ))}
+            ) : (
+              operationLogs.map((log, index) => (
+                <div key={log.id} className="flex gap-4">
+                  <div className="flex flex-col items-center">
+                    <div className={`w-3 h-3 rounded-full ring-4 ${
+                      log.action.includes('预警') || log.action.includes('异常') 
+                        ? 'bg-amber-500 ring-amber-500/20' 
+                        : log.action.includes('审批') 
+                          ? 'bg-purple-500 ring-purple-500/20'
+                          : 'bg-cyan-500 ring-cyan-500/20'
+                    }`} />
+                    {index < operationLogs.length - 1 && <div className="w-0.5 flex-1 bg-slate-700/50" />}
+                  </div>
+                  <div className="pb-6 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-white font-medium">{log.action}</span>
+                      <span className="text-slate-500 text-sm">· {log.userName}</span>
+                      <span className={`px-2 py-0.5 rounded text-xs ${
+                        log.action.includes('预警') || log.action.includes('异常')
+                          ? 'bg-amber-500/10 text-amber-400'
+                          : log.action.includes('审批')
+                            ? 'bg-purple-500/10 text-purple-400'
+                            : 'bg-cyan-500/10 text-cyan-400'
+                      }`}>
+                        {log.userId === 'system' ? '系统' : '用户'}
+                      </span>
+                    </div>
+                    <p className="text-slate-400 text-sm mt-1">{log.detail}</p>
+                    <p className="text-slate-500 text-xs mt-1">{formatDate(log.createdAt)}</p>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </motion.div>
       )}

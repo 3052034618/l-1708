@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { 
@@ -12,11 +12,15 @@ import {
   Activity,
   FileText,
   AlertCircle,
-  Info
+  Info,
+  AlertTriangle,
+  Bell,
+  User
 } from 'lucide-react';
 import { useTaskStore } from '@/store/taskStore';
 import { getEstuaryList, validateBoundaryConditions, validateSedimentParams } from '@/utils';
 import { TIDAL_TYPES, PRIORITY_OPTIONS } from '@/constants';
+import { formatDate } from '@/utils';
 
 const steps = [
   { id: 'basic', label: '基本信息', icon: FileText },
@@ -28,10 +32,15 @@ const steps = [
 
 export default function NewTask() {
   const navigate = useNavigate();
-  const { createTask } = useTaskStore();
+  const { createTask, isEstuaryPaused, getPausedEstuaries } = useTaskStore();
   const [currentStep, setCurrentStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [pausedEstuaries, setPausedEstuaries] = useState<Array<{estuaryId: string; estuaryName: string; reason: string; deviationCount: number; notifiedAt: string; notifiedTo: string}>>([]);
+
+  useEffect(() => {
+    getPausedEstuaries().then(setPausedEstuaries);
+  }, [getPausedEstuaries]);
 
   const [formData, setFormData] = useState({
     estuaryId: 'est-001',
@@ -126,6 +135,11 @@ export default function NewTask() {
   };
 
   const handleSubmit = async () => {
+    if (isEstuaryPaused(formData.estuaryId)) {
+      setErrors(['该河口已因连续三次淤积量偏差超过20%被暂停，暂时无法提交新任务。请联系首席科学家解锁。']);
+      return;
+    }
+    
     setSubmitting(true);
     try {
       const newTask = await createTask({
@@ -134,6 +148,14 @@ export default function NewTask() {
         name: formData.name,
         description: formData.description,
         priority: formData.priority as 'low' | 'medium' | 'high',
+        params: {
+          id: `params-${Date.now()}`,
+          taskId: '',
+          boundaryConditions: formData.boundaryConditions,
+          sedimentParams: formData.sedimentParams,
+          gridConfig: formData.gridConfig,
+          hydroConfig: formData.hydroConfig,
+        },
       });
       navigate(`/tasks/${newTask.id}`);
     } finally {
@@ -181,13 +203,46 @@ export default function NewTask() {
                     onChange={(e) => handleBasicChange('estuaryId', e.target.value)}
                     className="w-full h-11 pl-10 pr-4 rounded-lg bg-slate-900/50 border border-slate-700/50 text-white focus:outline-none focus:border-cyan-500/50 focus:ring-2 focus:ring-cyan-500/20 transition-all appearance-none"
                   >
-                    {estuaries.map(estuary => (
-                      <option key={estuary.id} value={estuary.id}>
-                        {estuary.name} - {estuary.location}
-                      </option>
-                    ))}
+                    {estuaries.map(estuary => {
+                      const isPaused = isEstuaryPaused(estuary.id);
+                      return (
+                        <option key={estuary.id} value={estuary.id} disabled={isPaused}>
+                          {estuary.name} - {estuary.location}{isPaused ? ' (已暂停)' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
+                {isEstuaryPaused(formData.estuaryId) && (
+                  <div className="mt-3">
+                    <div className="flex items-start gap-3 p-4 bg-red-500/10 border border-red-500/30 rounded-xl">
+                      <AlertTriangle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <p className="text-red-300 text-sm font-medium mb-2">该河口已暂停新任务提交</p>
+                        <p className="text-red-400 text-sm mb-3">
+                          {pausedEstuaries.find(e => e.estuaryId === formData.estuaryId)?.reason || '连续三次淤积量偏差超过20%'}
+                        </p>
+                        <div className="bg-slate-900/50 rounded-lg p-3">
+                          <div className="flex items-center gap-2 mb-2">
+                            <Bell className="w-4 h-4 text-purple-400" />
+                            <span className="text-purple-300 text-sm font-medium">通知记录</span>
+                          </div>
+                          <div className="space-y-2">
+                            {pausedEstuaries.filter(e => e.estuaryId === formData.estuaryId).map((p, i) => (
+                              <div key={i} className="flex items-start gap-2 text-xs">
+                                <User className="w-3.5 h-3.5 text-slate-500 mt-0.5" />
+                                <div>
+                                  <p className="text-slate-300">已通知：{p.notifiedTo}</p>
+                                  <p className="text-slate-500">通知时间：{formatDate(p.notifiedAt)}</p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
             <div>

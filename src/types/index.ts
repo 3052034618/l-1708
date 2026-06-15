@@ -170,7 +170,10 @@ export interface Report {
   id: string;
   taskId: string;
   taskName: string;
+  estuaryName: string;
   type: string;
+  status?: 'ready' | 'generating' | 'failed';
+  size?: string;
   pdfUrl?: string;
   exportConfig: {
     includeSalinity: boolean;

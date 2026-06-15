@@ -51,6 +51,12 @@ export const PRIORITY_OPTIONS = [
   { value: 'high', label: '高', color: '#EF4444' },
 ];
 
+export const GRID_SIZE_OPTIONS = [
+  { value: 'coarse', label: '粗网格 (快速计算)' },
+  { value: 'medium', label: '中等网格 (平衡)' },
+  { value: 'fine', label: '细网格 (高精度)' },
+];
+
 export const THEME_COLORS = {
   primary: '#0A2463',
   secondary: '#3E92CC',
