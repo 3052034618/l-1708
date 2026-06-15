@@ -1,9 +1,12 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
 import type { Approval, TaskStatus } from '@/types';
+import { useTaskStore } from './taskStore';
 
 interface ApprovalState {
   approvals: Approval[];
   loading: boolean;
+  _initialized: boolean;
   fetchApprovals: () => Promise<void>;
   createApproval: (taskId: string, taskName: string, level: 1 | 2) => Promise<Approval>;
   handleApproval: (approvalId: string, approved: boolean, opinion: string) => Promise<{ nextStatus: TaskStatus | null; pushedToDispatch: boolean }>;
@@ -70,96 +73,152 @@ const generateMockApprovals = (): Approval[] => [
   },
 ];
 
-export const useApprovalStore = create<ApprovalState>((set, get) => ({
-  approvals: [],
-  loading: false,
+export const useApprovalStore = create<ApprovalState>()(
+  persist(
+    (set, get) => ({
+      approvals: [],
+      loading: false,
+      _initialized: false,
 
-  fetchApprovals: async () => {
-    set({ loading: true });
-    await new Promise(resolve => setTimeout(resolve, 300));
-    set({ approvals: generateMockApprovals(), loading: false });
-  },
+      fetchApprovals: async () => {
+        set({ loading: true });
+        await new Promise(resolve => setTimeout(resolve, 300));
+        
+        const state = get();
+        if (!state._initialized || state.approvals.length === 0) {
+          set({ approvals: generateMockApprovals(), _initialized: true, loading: false });
+        } else {
+          set({ loading: false });
+        }
+      },
 
-  createApproval: async (taskId, taskName, level) => {
-    await new Promise(resolve => setTimeout(resolve, 300));
-    const newApproval: Approval = {
-      id: `app-${Date.now()}`,
-      taskId,
-      taskName,
-      approverId: level === 1 ? 'user-002' : 'user-003',
-      approverName: level === 1 ? '李审核' : '王首席',
-      level,
-      status: 'pending',
-      opinion: '',
-      createdAt: new Date().toISOString(),
-    };
-    set(state => ({ approvals: [newApproval, ...state.approvals] }));
-    return newApproval;
-  },
-
-  handleApproval: async (approvalId, approved, opinion) => {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    
-    const approval = get().approvals.find(a => a.id === approvalId);
-    if (!approval) {
-      return { nextStatus: null, pushedToDispatch: false };
-    }
-
-    let nextStatus: TaskStatus | null = null;
-    let pushedToDispatch = false;
-
-    if (approved) {
-      if (approval.level === 1) {
-        nextStatus = 'pending_approval_2';
+      createApproval: async (taskId, taskName, level) => {
+        await new Promise(resolve => setTimeout(resolve, 300));
         const newApproval: Approval = {
           id: `app-${Date.now()}`,
-          taskId: approval.taskId,
-          taskName: approval.taskName,
-          approverId: 'user-003',
-          approverName: '王首席',
-          level: 2,
+          taskId,
+          taskName,
+          approverId: level === 1 ? 'user-002' : 'user-003',
+          approverName: level === 1 ? '李审核' : '王首席',
+          level,
           status: 'pending',
           opinion: '',
           createdAt: new Date().toISOString(),
         };
-        set(state => ({
-          approvals: state.approvals.map(a => 
-            a.id === approvalId 
-              ? { ...a, status: 'approved', opinion, handledAt: new Date().toISOString() }
-              : a
-          ),
+        set(state => ({ 
+          approvals: [newApproval, ...state.approvals],
+          _initialized: true,
         }));
-        setTimeout(() => {
+        
+        useTaskStore.getState().addOperationLog(
+          taskId, 
+          `提交${level === 1 ? '一级' : '二级'}审批`, 
+          `任务"${taskName}"已提交至${level === 1 ? '李审核' : '王首席'}进行审批`
+        );
+        
+        return newApproval;
+      },
+
+      handleApproval: async (approvalId, approved, opinion) => {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        
+        const approval = get().approvals.find(a => a.id === approvalId);
+        if (!approval) {
+          return { nextStatus: null, pushedToDispatch: false };
+        }
+
+        let nextStatus: TaskStatus | null = null;
+        let pushedToDispatch = false;
+
+        if (approved) {
+          if (approval.level === 1) {
+            nextStatus = 'pending_approval_2';
+            const newApproval: Approval = {
+              id: `app-${Date.now()}`,
+              taskId: approval.taskId,
+              taskName: approval.taskName,
+              approverId: 'user-003',
+              approverName: '王首席',
+              level: 2,
+              status: 'pending',
+              opinion: '',
+              createdAt: new Date().toISOString(),
+            };
+            set(state => ({
+              approvals: [
+                newApproval,
+                ...state.approvals.map(a => 
+                  a.id === approvalId 
+                    ? { ...a, status: 'approved' as const, opinion, handledAt: new Date().toISOString() }
+                    : a
+                ),
+              ],
+            }));
+            
+            useTaskStore.getState().addOperationLog(
+              approval.taskId,
+              '一级审批通过',
+              `审批意见：${opinion || '无'}。已自动提交至二级审批`
+            );
+            
+            setTimeout(() => {
+              useTaskStore.getState().updateTask(approval.taskId, { status: 'pending_approval_2' });
+            }, 100);
+          } else if (approval.level === 2) {
+            nextStatus = 'approved';
+            pushedToDispatch = true;
+            set(state => ({
+              approvals: state.approvals.map(a => 
+                a.id === approvalId 
+                  ? { ...a, status: 'approved', opinion, handledAt: new Date().toISOString() }
+                  : a
+              ),
+            }));
+            
+            useTaskStore.getState().addOperationLog(
+              approval.taskId,
+              '二级审批通过',
+              `审批意见：${opinion || '无'}。已推送至调度系统`
+            );
+            
+            setTimeout(() => {
+              useTaskStore.getState().updateTask(approval.taskId, { status: 'approved' });
+            }, 100);
+          }
+        } else {
+          nextStatus = 'rejected';
           set(state => ({
-            approvals: [newApproval, ...state.approvals],
+            approvals: state.approvals.map(a => 
+              a.id === approvalId 
+                ? { ...a, status: 'rejected', opinion, handledAt: new Date().toISOString() }
+                : a
+            ),
           }));
-        }, 100);
-      } else if (approval.level === 2) {
-        nextStatus = 'approved';
-        pushedToDispatch = true;
-        set(state => ({
-          approvals: state.approvals.map(a => 
-            a.id === approvalId 
-              ? { ...a, status: 'approved', opinion, handledAt: new Date().toISOString() }
-              : a
-          ),
-        }));
-      }
-    } else {
-      nextStatus = 'rejected';
-      set(state => ({
-        approvals: state.approvals.map(a => 
-          a.id === approvalId 
-            ? { ...a, status: 'rejected', opinion, handledAt: new Date().toISOString() }
-            : a
-        ),
-      }));
+          
+          useTaskStore.getState().addOperationLog(
+            approval.taskId,
+            `${approval.level === 1 ? '一级' : '二级'}审批驳回`,
+            `驳回意见：${opinion || '无'}`
+          );
+          
+          setTimeout(() => {
+            useTaskStore.getState().updateTask(approval.taskId, { status: 'rejected' });
+          }, 100);
+        }
+
+        return { nextStatus, pushedToDispatch };
+      },
+
+      getApprovalByTaskId: (taskId) => {
+        return get().approvals.find(a => a.taskId === taskId && a.status === 'pending');
+      },
+    }),
+    {
+      name: 'approval-storage',
+      partialize: (state) => ({
+        approvals: state.approvals,
+        _initialized: state._initialized,
+      }),
     }
-
-    return { nextStatus, pushedToDispatch };
-  },
-
-  getApprovalByTaskId: (taskId) => {
-    return get().approvals.find(a => a.taskId === taskId && a.status === 'pending');
-  },
-}));
+  )
+);

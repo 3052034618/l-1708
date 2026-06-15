@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
 import type { Task, TaskStatus, TaskParams, Warning, OperationLog, Approval } from '@/types';
 
 interface PausedEstuary {
@@ -26,6 +27,7 @@ interface TaskState {
     pageSize: number;
   };
   total: number;
+  _initialized: boolean;
   fetchTasks: () => Promise<void>;
   fetchTaskById: (id: string) => Promise<Task | null>;
   createTask: (task: Partial<Task>) => Promise<Task>;
@@ -121,6 +123,7 @@ const generateMockTasks = (): Task[] => {
       progress,
       priority: i % 3 === 0 ? 'high' : i % 2 === 0 ? 'medium' : 'low',
       description: `针对${estuary.name}的水动力-盐度-泥沙耦合模拟任务，分析不同潮型下的淤积分布。`,
+      params: generateMockParams(`task-${String(i).padStart(3, '0')}`),
       deviationCount: i === 5 ? 3 : 0,
     });
   }
@@ -179,244 +182,285 @@ const generateMockWarnings = (): Warning[] => {
   return warnings;
 };
 
-export const useTaskStore = create<TaskState>((set, get) => ({
-  tasks: [],
-  currentTask: null,
-  warnings: [],
-  approvals: [],
-  operationLogs: [],
-  pausedEstuaries: [
+export const useTaskStore = create<TaskState>()(
+  persist(
+    (set, get) => ({
+      tasks: [],
+      currentTask: null,
+      warnings: [],
+      approvals: [],
+      operationLogs: [],
+      pausedEstuaries: [
+        {
+          estuaryId: 'est-004',
+          estuaryName: '钱塘江口',
+          reason: '连续三次淤积量偏差超过20%',
+          deviationCount: 3,
+          notifiedAt: new Date(Date.now() - 86400000).toISOString(),
+          notifiedTo: '首席科学家 - 王教授',
+        },
+      ],
+      loading: false,
+      filters: {
+        page: 1,
+        pageSize: 10,
+      },
+      total: 0,
+      _initialized: false,
+
+      fetchTasks: async () => {
+        set({ loading: true });
+        await new Promise(resolve => setTimeout(resolve, 300));
+        
+        const state = get();
+        let allTasks = state.tasks;
+        
+        if (!state._initialized || allTasks.length === 0) {
+          allTasks = generateMockTasks();
+          set({ tasks: allTasks, _initialized: true });
+        }
+        
+        const { filters } = state;
+        
+        let filtered = allTasks;
+        if (filters.status) {
+          filtered = filtered.filter(t => t.status === filters.status);
+        }
+        if (filters.estuaryId) {
+          filtered = filtered.filter(t => t.estuaryId === filters.estuaryId);
+        }
+        if (filters.keyword) {
+          filtered = filtered.filter(t => 
+            t.name.includes(filters.keyword!) || t.estuaryName.includes(filters.keyword!)
+          );
+        }
+        
+        const start = (filters.page - 1) * filters.pageSize;
+        const paged = filtered.slice(start, start + filters.pageSize);
+        
+        set({ total: filtered.length, loading: false });
+      },
+
+      fetchTaskById: async (id) => {
+        set({ loading: true });
+        await new Promise(resolve => setTimeout(resolve, 200));
+        
+        const state = get();
+        let task = state.tasks.find(t => t.id === id);
+        
+        if (!task) {
+          const allTasks = generateMockTasks();
+          task = allTasks.find(t => t.id === id) || null;
+        }
+        
+        if (task) {
+          const taskWithParams = {
+            ...task,
+            params: task.params || generateMockParams(task.id),
+          };
+          set({ currentTask: taskWithParams, loading: false });
+          return taskWithParams;
+        }
+        
+        set({ loading: false });
+        return null;
+      },
+
+      createTask: async (taskData) => {
+        await new Promise(resolve => setTimeout(resolve, 800));
+        const newTask: Task = {
+          id: `task-${Date.now()}`,
+          estuaryId: taskData.estuaryId || 'est-001',
+          estuaryName: taskData.estuaryName || '长江口',
+          name: taskData.name || '新建任务',
+          status: 'pending_verify',
+          creatorId: 'user-001',
+          creatorName: '张工',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          progress: 0,
+          priority: taskData.priority || 'medium',
+          description: taskData.description,
+          params: taskData.params,
+          deviationCount: 0,
+        };
+        set(state => ({ 
+          tasks: [newTask, ...state.tasks],
+          _initialized: true,
+        }));
+        
+        get().addOperationLog(newTask.id, '创建任务', '提交新的淤积预测计算任务');
+        get().addOperationLog(newTask.id, '参数校验通过', '边界条件与泥沙参数校验通过');
+        
+        return newTask;
+      },
+
+      updateTask: async (id, updates) => {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        set(state => ({
+          tasks: state.tasks.map(t => t.id === id ? { ...t, ...updates, updatedAt: new Date().toISOString() } : t),
+          currentTask: state.currentTask?.id === id 
+            ? { ...state.currentTask, ...updates, updatedAt: new Date().toISOString() } 
+            : state.currentTask,
+        }));
+      },
+
+      deleteTask: async (id) => {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        set(state => ({
+          tasks: state.tasks.filter(t => t.id !== id),
+        }));
+      },
+
+      setCurrentTask: (task) => set({ currentTask: task }),
+
+      setFilters: (newFilters) => {
+        set(state => ({
+          filters: { ...state.filters, ...newFilters, page: newFilters.page ?? state.filters.page },
+        }));
+      },
+
+      fetchWarnings: async (taskId) => {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        const state = get();
+        let warnings = state.warnings;
+        
+        if (!state._initialized || warnings.length === 0) {
+          warnings = generateMockWarnings();
+          set({ warnings });
+        }
+        
+        if (taskId) {
+          warnings = warnings.filter(w => w.taskId === taskId);
+        }
+      },
+
+      handleWarning: async (warningId, data) => {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        set(state => ({
+          warnings: state.warnings.map(w => 
+            w.id === warningId 
+              ? { 
+                  ...w, 
+                  status: 'resolved', 
+                  handlingNote: data.note, 
+                  handledAt: new Date().toISOString(), 
+                  handlerName: '张工',
+                }
+              : w
+          ),
+        }));
+        
+        const warning = get().warnings.find(w => w.id === warningId);
+        if (warning) {
+          const adjustmentText = data.adjustmentType === 'runoff' 
+            ? `调整径流方案：${data.adjustmentDetail}` 
+            : `调整疏浚方案：${data.adjustmentDetail}`;
+          get().addOperationLog(warning.taskId, '处理预警', `复核意见：${data.note}。${adjustmentText}`);
+        }
+      },
+
+      startTaskSimulation: (taskId) => {
+        const statusOrder: TaskStatus[] = [
+          'grid_generation',
+          'hydro_calculation',
+          'salinity_evolution',
+          'sediment_transport',
+          'deposition_assessment',
+          'completed',
+        ];
+        
+        let currentIndex = 0;
+        const interval = setInterval(() => {
+          const { tasks } = get();
+          const task = tasks.find(t => t.id === taskId);
+          if (!task || task.status === 'completed' || task.status === 'exception') {
+            clearInterval(interval);
+            return;
+          }
+          
+          const newStatus = statusOrder[currentIndex];
+          const newProgress = ((currentIndex + 1) / statusOrder.length) * 100;
+          
+          const statusNames: Record<string, string> = {
+            'grid_generation': '网格生成',
+            'hydro_calculation': '水动力计算',
+            'salinity_evolution': '盐度演化',
+            'sediment_transport': '泥沙输移',
+            'deposition_assessment': '淤积评估',
+            'completed': '计算完成',
+          };
+          
+          if (currentIndex === 0) {
+            get().addOperationLog(taskId, '开始网格生成', '启动计算网格生成模块');
+          } else {
+            get().addOperationLog(taskId, `开始${statusNames[newStatus]}`, `进入${statusNames[newStatus]}阶段`);
+          }
+          
+          set(state => ({
+            tasks: state.tasks.map(t => 
+              t.id === taskId 
+                ? { ...t, status: newStatus, progress: Math.round(newProgress), updatedAt: new Date().toISOString() }
+                : t
+            ),
+            currentTask: state.currentTask?.id === taskId
+              ? { ...state.currentTask, status: newStatus, progress: Math.round(newProgress), updatedAt: new Date().toISOString() }
+              : state.currentTask,
+          }));
+          
+          currentIndex++;
+          if (currentIndex >= statusOrder.length) {
+            clearInterval(interval);
+          }
+        }, 3000);
+      },
+
+      stopTaskSimulation: (_taskId) => {
+      },
+
+      addOperationLog: (taskId, action, detail) => {
+        const newLog: OperationLog = {
+          id: `log-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+          taskId,
+          userId: 'user-001',
+          userName: '张工',
+          action,
+          detail,
+          createdAt: new Date().toISOString(),
+        };
+        set(state => ({
+          operationLogs: [newLog, ...state.operationLogs],
+        }));
+      },
+
+      fetchOperationLogs: async (taskId) => {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        const logs = get().operationLogs.filter(l => l.taskId === taskId);
+        const defaultLogs: OperationLog[] = [
+          { id: 'log-1', taskId, userId: 'user-001', userName: '张工', action: '创建任务', detail: '提交新的淤积预测计算任务', createdAt: new Date(Date.now() - 86400000).toISOString() },
+          { id: 'log-2', taskId, userId: 'system', userName: '系统', action: '参数校验通过', detail: '边界条件与泥沙参数校验通过', createdAt: new Date(Date.now() - 86300000).toISOString() },
+        ];
+        return logs.length > 0 ? logs : defaultLogs;
+      },
+
+      getPausedEstuaries: async () => {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return get().pausedEstuaries;
+      },
+
+      isEstuaryPaused: (estuaryId) => {
+        return get().pausedEstuaries.some(e => e.estuaryId === estuaryId);
+      },
+    }),
     {
-      estuaryId: 'est-004',
-      estuaryName: '钱塘江口',
-      reason: '连续三次淤积量偏差超过20%',
-      deviationCount: 3,
-      notifiedAt: new Date(Date.now() - 86400000).toISOString(),
-      notifiedTo: '首席科学家 - 王教授',
-    },
-  ],
-  loading: false,
-  filters: {
-    page: 1,
-    pageSize: 10,
-  },
-  total: 0,
-
-  fetchTasks: async () => {
-    set({ loading: true });
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const allTasks = generateMockTasks();
-    const { filters } = get();
-    
-    let filtered = allTasks;
-    if (filters.status) {
-      filtered = filtered.filter(t => t.status === filters.status);
+      name: 'task-storage',
+      partialize: (state) => ({
+        tasks: state.tasks,
+        warnings: state.warnings,
+        operationLogs: state.operationLogs,
+        pausedEstuaries: state.pausedEstuaries,
+        _initialized: state._initialized,
+      }),
     }
-    if (filters.estuaryId) {
-      filtered = filtered.filter(t => t.estuaryId === filters.estuaryId);
-    }
-    if (filters.keyword) {
-      filtered = filtered.filter(t => 
-        t.name.includes(filters.keyword!) || t.estuaryName.includes(filters.keyword!)
-      );
-    }
-    
-    const start = (filters.page - 1) * filters.pageSize;
-    const paged = filtered.slice(start, start + filters.pageSize);
-    
-    set({ tasks: paged, total: filtered.length, loading: false });
-  },
-
-  fetchTaskById: async (id) => {
-    set({ loading: true });
-    await new Promise(resolve => setTimeout(resolve, 300));
-    const tasks = generateMockTasks();
-    const task = tasks.find(t => t.id === id) || null;
-    if (task) {
-      const taskWithParams = {
-        ...task,
-        params: task.params || generateMockParams(task.id),
-      };
-      set({ currentTask: taskWithParams, loading: false });
-      return taskWithParams;
-    }
-    return task;
-  },
-
-  createTask: async (taskData) => {
-    await new Promise(resolve => setTimeout(resolve, 800));
-    const newTask: Task = {
-      id: `task-${Date.now()}`,
-      estuaryId: taskData.estuaryId || 'est-001',
-      estuaryName: taskData.estuaryName || '长江口',
-      name: taskData.name || '新建任务',
-      status: 'pending_verify',
-      creatorId: 'user-001',
-      creatorName: '张工',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      progress: 0,
-      priority: taskData.priority || 'medium',
-      description: taskData.description,
-      params: taskData.params,
-      deviationCount: 0,
-    };
-    set(state => ({ tasks: [newTask, ...state.tasks] }));
-    
-    get().addOperationLog(newTask.id, '创建任务', '提交新的淤积预测计算任务');
-    get().addOperationLog(newTask.id, '参数校验通过', '边界条件与泥沙参数校验通过');
-    
-    return newTask;
-  },
-
-  updateTask: async (id, updates) => {
-    await new Promise(resolve => setTimeout(resolve, 300));
-    set(state => ({
-      tasks: state.tasks.map(t => t.id === id ? { ...t, ...updates, updatedAt: new Date().toISOString() } : t),
-      currentTask: state.currentTask?.id === id 
-        ? { ...state.currentTask, ...updates, updatedAt: new Date().toISOString() } 
-        : state.currentTask,
-    }));
-  },
-
-  deleteTask: async (id) => {
-    await new Promise(resolve => setTimeout(resolve, 300));
-    set(state => ({
-      tasks: state.tasks.filter(t => t.id !== id),
-    }));
-  },
-
-  setCurrentTask: (task) => set({ currentTask: task }),
-
-  setFilters: (newFilters) => {
-    set(state => ({
-      filters: { ...state.filters, ...newFilters, page: newFilters.page ?? state.filters.page },
-    }));
-  },
-
-  fetchWarnings: async (taskId) => {
-    await new Promise(resolve => setTimeout(resolve, 300));
-    let warnings = generateMockWarnings();
-    if (taskId) {
-      warnings = warnings.filter(w => w.taskId === taskId);
-    }
-    set({ warnings });
-  },
-
-  handleWarning: async (warningId, data) => {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    set(state => ({
-      warnings: state.warnings.map(w => 
-        w.id === warningId 
-          ? { 
-              ...w, 
-              status: 'resolved', 
-              handlingNote: data.note, 
-              handledAt: new Date().toISOString(), 
-              handlerName: '张工',
-            }
-          : w
-      ),
-    }));
-    
-    const warning = get().warnings.find(w => w.id === warningId);
-    if (warning) {
-      const adjustmentText = data.adjustmentType === 'runoff' 
-        ? `调整径流方案：${data.adjustmentDetail}` 
-        : `调整疏浚方案：${data.adjustmentDetail}`;
-      get().addOperationLog(warning.taskId, '处理预警', `复核意见：${data.note}。${adjustmentText}`);
-    }
-  },
-
-  startTaskSimulation: (taskId) => {
-    const statusOrder: TaskStatus[] = [
-      'grid_generation',
-      'hydro_calculation',
-      'salinity_evolution',
-      'sediment_transport',
-      'deposition_assessment',
-      'completed',
-    ];
-    
-    let currentIndex = 0;
-    const interval = setInterval(() => {
-      const { tasks } = get();
-      const task = tasks.find(t => t.id === taskId);
-      if (!task || task.status === 'completed' || task.status === 'exception') {
-        clearInterval(interval);
-        return;
-      }
-      
-      const newStatus = statusOrder[currentIndex];
-      const newProgress = ((currentIndex + 1) / statusOrder.length) * 100;
-      
-      const statusNames: Record<string, string> = {
-        'grid_generation': '网格生成',
-        'hydro_calculation': '水动力计算',
-        'salinity_evolution': '盐度演化',
-        'sediment_transport': '泥沙输移',
-        'deposition_assessment': '淤积评估',
-        'completed': '计算完成',
-      };
-      
-      if (currentIndex === 0) {
-        get().addOperationLog(taskId, '开始网格生成', '启动计算网格生成模块');
-      } else {
-        get().addOperationLog(taskId, `开始${statusNames[newStatus]}`, `进入${statusNames[newStatus]}阶段`);
-      }
-      
-      set(state => ({
-        tasks: state.tasks.map(t => 
-          t.id === taskId 
-            ? { ...t, status: newStatus, progress: Math.round(newProgress), updatedAt: new Date().toISOString() }
-            : t
-        ),
-        currentTask: state.currentTask?.id === taskId
-          ? { ...state.currentTask, status: newStatus, progress: Math.round(newProgress), updatedAt: new Date().toISOString() }
-          : state.currentTask,
-      }));
-      
-      currentIndex++;
-      if (currentIndex >= statusOrder.length) {
-        clearInterval(interval);
-      }
-    }, 3000);
-  },
-
-  stopTaskSimulation: (_taskId) => {
-  },
-
-  addOperationLog: (taskId, action, detail) => {
-    const newLog: OperationLog = {
-      id: `log-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-      taskId,
-      userId: 'user-001',
-      userName: '张工',
-      action,
-      detail,
-      createdAt: new Date().toISOString(),
-    };
-    set(state => ({
-      operationLogs: [newLog, ...state.operationLogs],
-    }));
-  },
-
-  fetchOperationLogs: async (taskId) => {
-    await new Promise(resolve => setTimeout(resolve, 200));
-    const logs = get().operationLogs.filter(l => l.taskId === taskId);
-    const defaultLogs: OperationLog[] = [
-      { id: 'log-1', taskId, userId: 'user-001', userName: '张工', action: '创建任务', detail: '提交新的淤积预测计算任务', createdAt: new Date(Date.now() - 86400000).toISOString() },
-      { id: 'log-2', taskId, userId: 'system', userName: '系统', action: '参数校验通过', detail: '边界条件与泥沙参数校验通过', createdAt: new Date(Date.now() - 86300000).toISOString() },
-    ];
-    return logs.length > 0 ? logs : defaultLogs;
-  },
-
-  getPausedEstuaries: async () => {
-    await new Promise(resolve => setTimeout(resolve, 200));
-    return get().pausedEstuaries;
-  },
-
-  isEstuaryPaused: (estuaryId) => {
-    return get().pausedEstuaries.some(e => e.estuaryId === estuaryId);
-  },
-}));
+  )
+);
